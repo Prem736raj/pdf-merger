@@ -2,12 +2,8 @@
 .gradle
 .kotlin
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+.idea/
+.vscode/
 .DS_Store
 /build
 /captures
@@ -20,3 +16,11 @@ debug.keystore
 *.keystore
 *.p12
 *.pfx
+
+# Keystore files
+*.jks
+*.keystore
+
+# Build output
+app/release/
+*.aab
