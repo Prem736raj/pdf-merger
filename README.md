@@ -1,6 +1,23 @@
 # PDF Merger Pro
 
+<!-- project-tour -->
+![PDF Merger · Kotlin · Compose · PDFBox](docs/showcase/header.svg)
+
 A professional Android PDF merger application built with Jetpack Compose and Material Design 3.
+
+[Merge engine](https://github.com/Prem736raj/pdf-merger/blob/main/app/src/main/java/com/mergepdf/inone/util/PdfMergerEngine.kt) · [Portfolio](https://prem736raj.github.io/#pdf-merger) · [Report a security concern](SECURITY.md)
+
+## Try it
+
+Choose two sample PDFs. Rotate a page, change its position, then open the saved file in a separate viewer to check page order and orientation.
+
+## How it works
+
+**Document selection → page previews → ordered page list → PDF output**
+
+The merge engine separates input files from page selection and output settings. The code handles protected documents and runs file work off the main thread.
+
+<!-- /project-tour -->
 
 ## Features
 
@@ -27,13 +44,15 @@ A professional Android PDF merger application built with Jetpack Compose and Mat
 2. Allow Gradle to sync and download dependencies
 3. Run on an emulator or physical device
 
+For command-line verification, use JDK 17 and Android SDK 36. Run `./gradlew :app:assembleDebug testDebugUnitTest` on macOS or Linux, or `.\gradlew.bat :app:assembleDebug testDebugUnitTest` on Windows.
+
 ## Generating Signed AAB in Android Studio (For Play Store)
 
 1. Open the project in Android Studio.
 2. In the top menu, go to **Build** → **Generate Signed Bundle / APK...**
 3. Select **Android App Bundle** and click **Next**.
-4. Key store path: Choose `my-upload-key.jks` located in your project directory.
-5. Enter your Key store password, Key alias (`upload`), and Key password.
+4. Select the upload keystore from secure storage outside this repository.
+5. Enter its credentials in Android Studio. Keep them out of source control.
 6. Select destination directory, choose build variant **release**, and click **Finish**.
 7. Android Studio will generate the signed `.aab` file in `app/release/`.
 
@@ -57,7 +76,7 @@ Raw Link:
 - [x] Intent filters for PDF open/share
 - [x] FileProvider configured
 - [x] Privacy Policy created and hosted on GitHub
-- [x] Upload Keystore generated (`my-upload-key.jks`)
+- [ ] Confirm the upload key and its backup are stored securely outside the project.
 - [ ] Upload `.aab` to Google Play Console
 - [ ] Provide Privacy Policy URL in Play Console App Content settings
 
