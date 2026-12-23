@@ -1,23 +1,8 @@
 # PDF Merger Pro
 
-<!-- project-tour -->
-![PDF Merger · Kotlin · Compose · PDFBox](docs/showcase/header.svg)
+An Android app for combining PDFs. Pick the pages you want to keep, change their order, rotate them if needed and save a single PDF.
 
-A professional Android PDF merger application built with Jetpack Compose and Material Design 3.
-
-[Merge engine](https://github.com/Prem736raj/pdf-merger/blob/main/app/src/main/java/com/mergepdf/inone/util/PdfMergerEngine.kt) · [Portfolio](https://prem736raj.github.io/#pdf-merger) · [Report a security concern](SECURITY.md)
-
-## Try it
-
-Choose two sample PDFs. Rotate a page, change its position, then open the saved file in a separate viewer to check page order and orientation.
-
-## How it works
-
-**Document selection → page previews → ordered page list → PDF output**
-
-The merge engine separates input files from page selection and output settings. The code handles protected documents and runs file work off the main thread.
-
-<!-- /project-tour -->
+[Google Play](https://play.google.com/store/apps/details?id=com.mergepdf.inone) · [Merge engine](app/src/main/java/com/mergepdf/inone/util/PdfMergerEngine.kt) · [Security](SECURITY.md)
 
 ## Features
 
