@@ -96,7 +96,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mergepdf.inone.model.MergeState
 import com.mergepdf.inone.ui.components.AppSettingsDialog
-import com.mergepdf.inone.ui.components.DeletePagesDialog
 import com.mergepdf.inone.ui.components.FullscreenPreviewDialog
 import com.mergepdf.inone.ui.components.MergeProgressDialog
 import com.mergepdf.inone.ui.components.MergeSuccessDialog
@@ -107,14 +106,14 @@ import com.mergepdf.inone.ui.components.launchPlayStoreRating
 import com.mergepdf.inone.ui.screens.BatchDocumentsTab
 import com.mergepdf.inone.ui.screens.PagesGridTab
 import com.mergepdf.inone.ui.screens.SecurityTab
+import com.mergepdf.inone.util.FileUtil
+import com.mergepdf.inone.util.PdfSaveManager
+import com.mergepdf.inone.ui.components.DeletePagesDialog
 import com.mergepdf.inone.ads.AdaptiveBannerAd
 import com.mergepdf.inone.ads.InterstitialAdManager
-import com.mergepdf.inone.util.FileUtil
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.FileInputStream
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -161,18 +160,34 @@ fun MainScreen(
             val fileToSave = (uiState.mergeState as? MergeState.Success)?.outputFile ?: uiState.lastMergedFile
             if (fileToSave != null && fileToSave.exists()) {
                 scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
-                                FileInputStream(fileToSave).use { input ->
-                                    input.copyTo(out)
-                                }
-                            }
+                    when (
+                        val result = PdfSaveManager.saveMergedPdfToUri(
+                            context = context,
+                            sourcePdfFile = fileToSave,
+                            destinationUri = destinationUri,
+                            displayName = FileUtil.getFileNameFromUri(context, destinationUri)
+                        )
+                    ) {
+                        is PdfSaveManager.SaveResult.Success -> {
+                            viewModel.recordSavedDestination(
+                                uri = result.destinationUri,
+                                displayPath = result.displayPath
+                            )
                         }
-                        Toast.makeText(context, "PDF saved to device successfully!", Toast.LENGTH_LONG).show()
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                        Toast.makeText(context, "Error saving PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+                        is PdfSaveManager.SaveResult.Failure -> {
+                            Toast.makeText(
+                                context,
+                                "Save failed: ${result.errorMessage}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        PdfSaveManager.SaveResult.RequiresPicker -> {
+                            Toast.makeText(
+                                context,
+                                "Save failed. Please choose a location again.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
             }
@@ -185,9 +200,21 @@ fun MainScreen(
     ) { treeUri ->
         if (treeUri != null) {
             val folderName = treeUri.lastPathSegment?.substringAfterLast(':') ?: "Chosen Folder"
-            com.mergepdf.inone.util.PdfSaveManager.setCustomFolder(context, treeUri, folderName)
-            viewModel.refreshSaveDestination()
-            Toast.makeText(context, "Default save folder set to: $folderName", Toast.LENGTH_SHORT).show()
+            val persisted = com.mergepdf.inone.util.PdfSaveManager.setCustomFolder(context, treeUri, folderName)
+            if (persisted) {
+                viewModel.refreshSaveDestination()
+                Toast.makeText(
+                    context,
+                    "Default save folder set to: $folderName",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Folder access could not be retained. Choose another folder or use Save As.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -393,7 +420,11 @@ fun MainScreen(
                                             )
                                             Spacer(modifier = Modifier.width(3.dp))
                                             Text(
-                                                text = if (uiState.securityConfig.isEnabled) "Password" else "Standard",
+                                                text = when {
+                                                    uiState.securityConfig.isPasswordConfigured -> "Protection"
+                                                    uiState.securityConfig.isEnabled -> "Needs password"
+                                                    else -> "Standard"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (uiState.securityConfig.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -429,7 +460,7 @@ fun MainScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Full-Width Primary Merge & Download Button (never squashes text)
+                            // Full-width primary merge action. Export status is reported separately.
                             Button(
                                 onClick = { viewModel.startMerge() },
                                 shape = RoundedCornerShape(14.dp),
@@ -439,7 +470,9 @@ fun MainScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .testTag("quick_merge_button")
+                                    .testTag("quick_merge_button"),
+                                enabled = uiState.pages.isNotEmpty() &&
+                                    (!uiState.securityConfig.isEnabled || uiState.securityConfig.isPasswordConfigured)
                             ) {
                                 Icon(
                                     imageVector = if (uiState.securityConfig.isEnabled) Icons.Default.Lock else Icons.AutoMirrored.Filled.MergeType,
@@ -448,7 +481,7 @@ fun MainScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Merge & Download (${uiState.pages.size} Pages)",
+                                    text = "Merge PDF (${uiState.pages.size} Pages)",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -564,6 +597,7 @@ fun MainScreen(
                         onPagesMarkedChange = { marked -> viewModel.setMarkedForDeletionPages(marked) },
                         onOpenDeletePagesDialog = { viewModel.setShowDeletePagesDialog(true) },
                         onPreviewPage = { page -> viewModel.setPreviewPage(page) },
+                        onRequestThumbnail = { pageId -> viewModel.requestThumbnail(pageId) },
                         onOpenReorderDialog = { page -> viewModel.setReorderDialogPage(page) },
                         onNavigateToSecurity = { viewModel.setTab(AppTab.SECURITY) },
                         onNavigateToBatch = { viewModel.setTab(AppTab.FILES) }
@@ -628,7 +662,10 @@ fun MainScreen(
 
     // Merge Progress Dialog
     (uiState.mergeState as? MergeState.Merging)?.let { mergingState ->
-        MergeProgressDialog(mergeState = mergingState)
+        MergeProgressDialog(
+            mergeState = mergingState,
+            onCancel = { viewModel.cancelMerge() }
+        )
     }
 
     // Merge Success Dialog with Download/Save (shown after optional interstitial)
@@ -778,7 +815,7 @@ fun PlayStoreAboutDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "Version 1.0.0 • On-Device & Private",
+                    text = "Version 1.0.1 • Local PDF processing",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -843,13 +880,13 @@ fun PlayStoreAboutDialog(onDismiss: () -> Unit) {
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "On-Device PDF Processing & Privacy",
+                                        text = "Private, local processing",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF6EE7B7) else Color(0xFF065F46)
                                     )
                                     Text(
-                                        text = "Your PDF documents never leave your device.",
+                                        text = "PDF processing stays on-device; files leave app-private storage only when you save or share them.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFFA7F3D0) else Color(0xFF047857)
                                     )
@@ -864,23 +901,23 @@ fun PlayStoreAboutDialog(onDismiss: () -> Unit) {
                         )
 
                         SimplePrivacyItem(
-                            title = "Zero Data Collection",
-                            description = "We don't collect, track, or share your documents, passwords, or PDF contents."
+                            title = "Advertising and consent",
+                            description = "The app includes Google mobile ads and consent tools. PDF processing takes place locally."
                         )
 
                         SimplePrivacyItem(
-                            title = "On-Device PDF Processing",
-                            description = "PDF processing happens entirely on your device. Your documents are not uploaded for processing."
+                            title = "Local PDF Processing",
+                            description = "Merging, page rotation, previews, and PDF protection run locally."
                         )
 
                         SimplePrivacyItem(
-                            title = "Zero Storage Risk",
-                            description = "We only open files you explicitly choose. The app cannot read your other private photos or folders."
+                            title = "Scoped File Access",
+                            description = "The app works with PDFs you explicitly open or share through Android document and intent APIs, without broad storage permission."
                         )
 
                         SimplePrivacyItem(
-                            title = "Instant Cleanup",
-                            description = "Temporary cache files created during assembly are deleted immediately."
+                            title = "Controlled Cleanup",
+                            description = "Remove Document, Clear All, and Clear Cache delete app-owned working copies for the active session; exported PDFs are left untouched."
                         )
                     }
                     1 -> {
@@ -893,10 +930,10 @@ fun PlayStoreAboutDialog(onDismiss: () -> Unit) {
 
                         Text(
                             text = "1. Batch Import: Select multiple PDF files at once, or use 'Open with / Share' from any Android file manager or messaging app.\n\n" +
-                                    "2. Page Drag & Drop: Drag page sequence badges (#1, #2...) or long-press cards to visually organize the final document sequence.\n\n" +
+                                    "2. Page Reorder: Use the arrow controls, swipe a page-number badge one step, or tap the badge to move a page to an exact position.\n\n" +
                                     "3. Per-Page Rotation: Rotate individual pages 90° clockwise or counter-clockwise.\n\n" +
-                                    "4. PDF Security: Encrypt merged outputs with AES 128-bit encryption, set user & owner passwords, and restrict printing or copying.\n\n" +
-                                    "5. Direct Downloads: Automatically save directly to your Downloads/PDF_Merger folder or choose a custom folder.",
+                                    "4. PDF Security: Apply password protection and PDF permission restrictions, then verify the saved protection state before success.\n\n" +
+                                    "5. Export: Android 10+ can auto-save to Downloads/PDF_Merger; a custom SAF folder can be retained when the provider grants persistent access. Older Android versions use the system save picker.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 18.sp
@@ -937,7 +974,7 @@ fun PlayStoreAboutDialog(onDismiss: () -> Unit) {
                             type = "text/plain"
                             putExtra(
                                 Intent.EXTRA_TEXT,
-                                "Check out Merge pdf: on-device, private, and fast PDF page merger with password security for Android!"
+                                "Check out PDF Merger: local on-device PDF merging with page controls and optional password protection for Android!"
                             )
                         }
                         context.startActivity(Intent.createChooser(shareIntent, "Share Merge pdf"))

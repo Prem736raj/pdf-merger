@@ -4,6 +4,15 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
+val releaseKeystoreFile = releaseKeystorePath?.takeIf { it.isNotBlank() }?.let(::file)
+val releaseStorePassword = System.getenv("STORE_PASSWORD")
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+val releaseSigningConfigured =
+  releaseKeystoreFile?.isFile == true &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
   namespace = "com.mergepdf.inone"
   compileSdk = 36
@@ -18,11 +27,25 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  signingConfigs {
+    if (releaseSigningConfigured) {
+      create("release") {
+        storeFile = requireNotNull(releaseKeystoreFile)
+        storePassword = releaseStorePassword
+        keyAlias = "upload"
+        keyPassword = releaseKeyPassword
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (releaseSigningConfigured) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       ndk {
         debugSymbolLevel = "FULL"
       }
@@ -38,19 +61,41 @@ android {
       buildConfigField("Boolean", "IS_PRODUCTION_ADS", "false")
     }
   }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+
   buildFeatures {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+    }
+  }
+
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+tasks.register("validateReleaseSigning") {
+  group = "verification"
+  description = "Fails unless production release signing credentials are configured."
+  doLast {
+    check(releaseSigningConfigured) {
+      "Release signing is not configured. Set KEYSTORE_PATH, STORE_PASSWORD, and KEY_PASSWORD to build signed release artifacts."
+    }
+  }
+}
+
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+  dependsOn("validateReleaseSigning")
 }
 
 dependencies {
@@ -80,11 +125,13 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
+
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
